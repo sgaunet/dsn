@@ -1,6 +1,8 @@
 package dsn_test
 
 import (
+	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -99,7 +101,25 @@ func TestDSN_GetPostgresURI(t *testing.T) {
 		{
 			name:      "wrong format",
 			dsnToTest: "postgres",
-			want:      "host=postgres port=5432 user= password= dbname= sslmode=",
+			want:      "host=postgres port=5432 user='' password='' dbname='' sslmode=''",
+			wantErr:   false,
+		},
+		{
+			name:      "password with quote, space and backslash",
+			dsnToTest: `postgres://postgres:it's a \pass@host:5432/mydb?sslmode=disable`,
+			want:      `host=host port=5432 user=postgres password='it\'s a \\pass' dbname=mydb sslmode=disable`,
+			wantErr:   false,
+		},
+		{
+			name:      "search_path without sslmode",
+			dsnToTest: "postgres://postgres:password@host:5432/mydb?search_path=x",
+			want:      "host=host port=5432 user=postgres password=password dbname=mydb sslmode='' search_path=x",
+			wantErr:   false,
+		},
+		{
+			name:      "bastion user with #",
+			dsnToTest: "pg://user#target:password@bastion.example.com:55432/mydb?sslmode=require",
+			want:      "host=bastion.example.com port=55432 user=user#target password=password dbname=mydb sslmode=require",
 			wantErr:   false,
 		},
 		{
@@ -279,6 +299,172 @@ func TestNew(t *testing.T) {
 			}
 			if tt.wantErr && d != nil {
 				t.Errorf("expected d to be nil")
+			}
+		})
+	}
+}
+
+func TestNew_RawUserinfo(t *testing.T) {
+	tests := []struct {
+		name     string
+		dsn      string
+		user     string
+		password string
+		host     string
+		port     string
+		dbname   string
+		params   map[string]string
+	}{
+		{
+			name:     "bastion user with #",
+			dsn:      "pg://user#target:password@bastion.example.com:55432/mydb?sslmode=require",
+			user:     "user#target",
+			password: "password",
+			host:     "bastion.example.com",
+			port:     "55432",
+			dbname:   "mydb",
+			params:   map[string]string{"sslmode": "require"},
+		},
+		{
+			name:     "# in user and password",
+			dsn:      "pg://user#target:p#ss@host:5432/db?sslmode=require",
+			user:     "user#target",
+			password: "p#ss",
+			host:     "host",
+			port:     "5432",
+			dbname:   "db",
+			params:   map[string]string{"sslmode": "require"},
+		},
+		{
+			name:     "/ ? space and @ in password",
+			dsn:      "pg://user:p/s?s w@rd@host:5432/db",
+			user:     "user",
+			password: "p/s?s w@rd",
+			host:     "host",
+			port:     "5432",
+			dbname:   "db",
+			params:   map[string]string{},
+		},
+		{
+			name:     "percent-encoded user is decoded as before",
+			dsn:      "pg://user%23target:pw@host:5432/db",
+			user:     "user#target",
+			password: "pw",
+			host:     "host",
+			port:     "5432",
+			dbname:   "db",
+			params:   map[string]string{},
+		},
+		{
+			name:     `" and \ in password`,
+			dsn:      `pg://user:a"b\c@host/db`,
+			user:     "user",
+			password: `a"b\c`,
+			host:     "host",
+			port:     "",
+			dbname:   "db",
+			params:   map[string]string{},
+		},
+		{
+			name:     "% not followed by hex digits in password",
+			dsn:      "pg://user:100%@host/db",
+			user:     "user",
+			password: "100%",
+			host:     "host",
+			port:     "",
+			dbname:   "db",
+			params:   map[string]string{},
+		},
+		{
+			name:     "no scheme",
+			dsn:      "user#target:pw@host",
+			user:     "user#target",
+			password: "pw",
+			host:     "host",
+			port:     "",
+			dbname:   "",
+			params:   map[string]string{},
+		},
+		{
+			name:     "user without password",
+			dsn:      "pg://user#target@host:5432/db",
+			user:     "user#target",
+			password: "",
+			host:     "host",
+			port:     "5432",
+			dbname:   "db",
+			params:   map[string]string{},
+		},
+		{
+			name:     "@ written %40 in a parameter value",
+			dsn:      "pg://u:p@host/db?email=a%40b",
+			user:     "u",
+			password: "p",
+			host:     "host",
+			port:     "",
+			dbname:   "db",
+			params:   map[string]string{"email": "a@b"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, err := dsn.New(tt.dsn)
+			if err != nil {
+				t.Fatalf("New() unexpected error: %v", err)
+			}
+			if got := d.GetUser(); got != tt.user {
+				t.Errorf("GetUser() = %q, want %q", got, tt.user)
+			}
+			if got := d.GetPassword(); got != tt.password {
+				t.Errorf("GetPassword() = %q, want %q", got, tt.password)
+			}
+			if got := d.GetHost(); got != tt.host {
+				t.Errorf("GetHost() = %q, want %q", got, tt.host)
+			}
+			if got := d.GetPort(""); got != tt.port {
+				t.Errorf("GetPort() = %q, want %q", got, tt.port)
+			}
+			if got := d.GetDBName(); got != tt.dbname {
+				t.Errorf("GetDBName() = %q, want %q", got, tt.dbname)
+			}
+			if got := d.GetParameters(); !maps.Equal(got, tt.params) {
+				t.Errorf("GetParameters() = %v, want %v", got, tt.params)
+			}
+			if got := d.String(); got != tt.dsn {
+				t.Errorf("String() = %q, want the original DSN %q", got, tt.dsn)
+			}
+		})
+	}
+}
+
+func TestNew_ErrorDoesNotLeakPassword(t *testing.T) {
+	tests := []struct {
+		name     string
+		dsn      string
+		password string
+	}{
+		{
+			name:     "invalid port",
+			dsn:      "pg://user:secret@host:54x2/db",
+			password: "secret",
+		},
+		{
+			name:     "invalid port with raw password",
+			dsn:      "pg://user:s#cr/t@host:54x2/db",
+			password: "s#cr/t",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, err := dsn.New(tt.dsn)
+			if err == nil {
+				t.Fatalf("New() = %v, want an error", d)
+			}
+			if !errors.Is(err, dsn.ErrInvalidDSNFormat) {
+				t.Errorf("New() error = %v, want it to wrap ErrInvalidDSNFormat", err)
+			}
+			if strings.Contains(err.Error(), tt.password) {
+				t.Errorf("New() error %q contains the password", err.Error())
 			}
 		})
 	}
