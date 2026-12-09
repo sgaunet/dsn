@@ -66,6 +66,42 @@ testcases:
     - result.code ShouldEqual 1
     - result.systemout ShouldEqual ""
 
+# On failure, stdout stays empty and the reason goes to stderr.
+# go run also writes "exit status 1" to stderr, so check the message itself.
+- name: get password with empty dsn
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      go run cmd/main.go get password
+    assertions:
+    - result.code ShouldEqual 1
+    - result.systemout ShouldEqual ""
+    - result.systemerr ShouldContainSubstring "data source name is empty"
+
+- name: setenv with empty dsn
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      go run cmd/main.go setenv --pr DB_
+    assertions:
+    - result.code ShouldEqual 1
+    - result.systemout ShouldEqual ""
+    - result.systemerr ShouldContainSubstring "data source name is empty"
+
+- name: get password with invalid dsn
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      go run cmd/main.go get password --d "pg://user:secret@host:54x2/db"
+    assertions:
+    - result.code ShouldEqual 1
+    - result.systemout ShouldEqual ""
+    - result.systemerr ShouldContainSubstring "invalid DSN format"
+    - result.systemerr ShouldNotContainSubstring secret
+
 - name: get port (empty)
   steps:
   - type: exec
