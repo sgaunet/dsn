@@ -30,6 +30,17 @@ type DSN struct {
 // New creates a new DSN from a string.
 // Format: <scheme>://<user>:<password>@<host>:<port>/<dbname>?<parameters>.
 //
+// The user info is everything between "://" and the last "@". The user name ends
+// at the first ":" of the user info, and the password is the rest. The user name
+// and the password may be written as-is (for example "user#target" or "p/s?s w@rd")
+// or percent-encoded (for example "user%23target"). If the user info only uses
+// characters allowed by RFC 3986 (unreserved characters, sub-delims, ":" and %XX
+// escapes), its %XX escapes are decoded. Otherwise it is read literally.
+// Because the user info ends at the last "@", an "@" in a parameter value must be
+// written "%40".
+//
+// The returned error never contains the DSN, so it can be logged safely.
+//
 //nolint:cyclop
 func New(dsn string) (*DSN, error) {
 	// Reject paths that start with / and don't have a scheme or host part
@@ -53,9 +64,9 @@ func New(dsn string) (*DSN, error) {
 		parsableDSN = "placeholder://" + parsableDSN
 	}
 
-	u, err := url.Parse(parsableDSN)
+	u, err := parseURL(normalizeUserinfo(parsableDSN))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", ErrInvalidDSNFormat, err.Error())
+		return nil, err
 	}
 
 	// Extract scheme, accounting for the placeholder
@@ -157,21 +168,103 @@ func (d *DSN) GetDBName() string {
 }
 
 // GetPostgresURI returns a PostgreSQL connection string format.
+// Values are quoted as libpq expects when they are empty or contain a space, "'" or "\".
 func (d *DSN) GetPostgresURI() string {
 	psqlInfo := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
-		d.GetHost(),
-		d.GetPort("5432"),
-		d.GetUser(),
-		d.GetPassword(),
-		d.GetDBName(),
-		d.GetParameter("sslmode"))
+		quotePGValue(d.GetHost()),
+		quotePGValue(d.GetPort("5432")),
+		quotePGValue(d.GetUser()),
+		quotePGValue(d.GetPassword()),
+		quotePGValue(d.GetDBName()),
+		quotePGValue(d.GetParameter("sslmode")))
 
 	// Add other parameters that need special handling
 	if d.GetParameter("search_path") != "" {
-		psqlInfo += " search_path=" + d.GetParameter("search_path")
+		psqlInfo += " search_path=" + quotePGValue(d.GetParameter("search_path"))
 	}
 
 	return psqlInfo
+}
+
+// pgValueEscaper escapes the characters that are special inside a quoted libpq value.
+var pgValueEscaper = strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+
+// quotePGValue quotes a value of a libpq key/value connection string when needed.
+// In that format, an unquoted value ends at the first whitespace, "\" escapes the next
+// character, and a leading "'" starts a quoted value.
+func quotePGValue(v string) string {
+	if v != "" && !strings.ContainsAny(v, " \t\n\r\v\f'\\") {
+		return v
+	}
+	return "'" + pgValueEscaper.Replace(v) + "'"
+}
+
+// normalizeUserinfo percent-encodes the user name and the password of a DSN
+// (which must contain "://") when they are not already valid RFC 3986 user info,
+// so that url.Parse reads them as-is.
+// The user info is everything between "://" and the last "@".
+func normalizeUserinfo(dsn string) string {
+	sep := strings.Index(dsn, "://")
+	at := strings.LastIndex(dsn, "@")
+	if sep < 0 || at < sep+len("://") {
+		return dsn
+	}
+
+	start := sep + len("://")
+	userinfo := dsn[start:at]
+	if isValidUserinfo(userinfo) {
+		return dsn
+	}
+
+	var ui *url.Userinfo
+	if user, password, found := strings.Cut(userinfo, ":"); found {
+		ui = url.UserPassword(user, password)
+	} else {
+		ui = url.User(userinfo)
+	}
+	return dsn[:start] + ui.String() + dsn[at:]
+}
+
+// isValidUserinfo reports whether s only contains characters allowed in RFC 3986
+// user info (unreserved characters, sub-delims, ":" and well-formed %XX escapes).
+// "@" is accepted too, as url.Parse does, since the user info ends at the last "@".
+func isValidUserinfo(s string) bool {
+	for i := 0; i < len(s); i++ {
+		switch {
+		case isUserinfoChar(s[i]):
+		case s[i] == '%' && i+2 < len(s) && isHex(s[i+1]) && isHex(s[i+2]):
+			i += 2
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// isUserinfoChar reports whether c may appear as-is in user info: an unreserved
+// character, a sub-delim, ":" or "@".
+func isUserinfoChar(c byte) bool {
+	return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') ||
+		strings.IndexByte("-._~!$&'()*+,;=:@", c) >= 0
+}
+
+// parseURL parses s with url.Parse. The error never contains s, because
+// *url.Error quotes the whole URL, password included.
+func parseURL(s string) (*url.URL, error) {
+	u, err := url.Parse(s)
+	if err == nil {
+		return u, nil
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidDSNFormat, urlErr.Err)
+	}
+	return nil, ErrInvalidDSNFormat
+}
+
+// isHex reports whether c is a hexadecimal digit.
+func isHex(c byte) bool {
+	return ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')
 }
 
 // GetScheme returns the scheme component of the DSN.

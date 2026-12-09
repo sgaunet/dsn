@@ -23,6 +23,14 @@ $ echo $DB_HOST
 host
 ```
 
+## Special characters in user name and password
+
+The user info is everything between `://` and the **last** `@`. The user name ends at the first `:`, and the password is the rest.
+
+* Raw values are accepted, as a bastion or a password vault gives them: `pg://user#target:p/s?s w@rd@host:5432/db` gives user `user#target` and password `p/s?s w@rd`.
+* Percent-encoded values are still decoded: `pg://user%23target:pw@host/db` gives user `user#target`.
+* Because the user info ends at the last `@`, an `@` in a parameter value must be written `%40`: `?email=a%40b`.
+
 # Install
 
 ## Option 1
