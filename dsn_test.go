@@ -197,6 +197,56 @@ func Test_DSN_GetPortInt(t *testing.T) {
 			want:      5433,
 			wantErr:   false,
 		},
+		{
+			name:      "min valid port",
+			dsnToTest: "postgres://user:password@host:1/dbname",
+			want:      1,
+		},
+		{
+			name:      "port 80",
+			dsnToTest: "postgres://user:password@host:80/dbname",
+			want:      80,
+		},
+		{
+			name:      "max valid port",
+			dsnToTest: "postgres://user:password@host:65535/dbname",
+			want:      65535,
+		},
+		{
+			name:      "port zero returns default",
+			dsnToTest: "postgres://user:password@host:0/dbname",
+			want:      5432,
+		},
+		{
+			name:      "port just above max returns default",
+			dsnToTest: "postgres://user:password@host:65536/dbname",
+			want:      5432,
+		},
+		{
+			name:      "port far above max returns default",
+			dsnToTest: "postgres://user:password@host:99999/dbname",
+			want:      5432,
+		},
+		{
+			name:      "port above max without scheme returns default",
+			dsnToTest: "host:99999/dbname",
+			want:      5432,
+		},
+		{
+			name:      "port with leading zeros",
+			dsnToTest: "postgres://user:password@host:0080/dbname",
+			want:      80,
+		},
+		{
+			name:      "port overflowing int returns default",
+			dsnToTest: "postgres://user:password@host:99999999999999999999/dbname",
+			want:      5432,
+		},
+		{
+			name:      "negative port is rejected by New",
+			dsnToTest: "postgres://user:password@host:-1/dbname",
+			wantErr:   true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

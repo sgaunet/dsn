@@ -18,6 +18,12 @@ var (
 	ErrInvalidParameters = errors.New("invalid parameters format, must be key=value")
 )
 
+// Valid TCP/UDP port range.
+const (
+	minPort = 1
+	maxPort = 65535
+)
+
 // DSN represents a database source string.
 type DSN struct {
 	dsn        string
@@ -137,10 +143,11 @@ func (d *DSN) GetPort(defaultPort string) string {
 	return d.port
 }
 
-// GetPortInt returns the port component of the DSN as an integer or the default port if not specified or invalid.
+// GetPortInt returns the port component of the DSN as an integer, or defaultPort
+// if the port is not specified, not a number, or outside the range 1-65535.
 func (d *DSN) GetPortInt(defaultPort int) int {
 	portInt, err := strconv.Atoi(d.port)
-	if err != nil {
+	if err != nil || portInt < minPort || portInt > maxPort {
 		return defaultPort
 	}
 	return portInt
