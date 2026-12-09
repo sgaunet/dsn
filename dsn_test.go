@@ -14,6 +14,10 @@ func FuzzGetHost(f *testing.F) {
 	testcases := []string{"postgres://postgres:password@postgres-server:5432/postgres?sslmode=disable",
 		"postgres://postgres:password@host:5432/mydb?sslmode=disable",
 		"hostname",
+		"host:5432",
+		"host?sslmode=disable",
+		"::1",
+		"\xb0",
 	}
 	for _, tc := range testcases {
 		f.Add(tc) // Use f.Add to provide a seed corpus
@@ -432,6 +436,78 @@ func TestNew_RawUserinfo(t *testing.T) {
 			}
 			if got := d.String(); got != tt.dsn {
 				t.Errorf("String() = %q, want the original DSN %q", got, tt.dsn)
+			}
+		})
+	}
+}
+
+func TestNew_NoScheme(t *testing.T) {
+	tests := []struct {
+		name    string
+		dsn     string
+		host    string
+		port    string
+		dbname  string
+		params  map[string]string
+		wantErr bool
+	}{
+		{name: "hostname", dsn: "hostname", host: "hostname", params: map[string]string{}},
+		{name: "host and port", dsn: "host:5432", host: "host", port: "5432", params: map[string]string{}},
+		{
+			name:   "host and parameters",
+			dsn:    "host?sslmode=disable",
+			host:   "host",
+			params: map[string]string{"sslmode": "disable"},
+		},
+		{
+			name:   "host, port, dbname and parameters",
+			dsn:    "host:5432/db?sslmode=disable",
+			host:   "host",
+			port:   "5432",
+			dbname: "db",
+			params: map[string]string{"sslmode": "disable"},
+		},
+		{name: "bare IPv6", dsn: "::1", host: "::1", params: map[string]string{}},
+		{name: "bracketed IPv6 and port", dsn: "[::1]:5432", host: "::1", port: "5432", params: map[string]string{}},
+		{name: "scheme with empty host", dsn: "postgres:///db", dbname: "db", params: map[string]string{}},
+		{name: "non-numeric port", dsn: "host:port", wantErr: true},
+		{name: "space in host", dsn: "my host", wantErr: true},
+		{name: "empty", dsn: "", wantErr: true},
+		{name: "whitespace", dsn: " ", wantErr: true},
+		{name: "invalid UTF-8", dsn: "\xb0", wantErr: true},
+		{name: "escaped invalid UTF-8", dsn: "%b0", wantErr: true},
+		{name: "invalid UTF-8 with scheme", dsn: "pg://\xb0/db", wantErr: true},
+		{name: "port only", dsn: ":5432", wantErr: true},
+		{name: "parameters only", dsn: "?sslmode=disable", wantErr: true},
+		{name: "user only", dsn: "user@", wantErr: true},
+		{name: "user and dbname without host", dsn: "user:pw@/db", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d, err := dsn.New(tt.dsn)
+			if tt.wantErr {
+				if !errors.Is(err, dsn.ErrInvalidDSNFormat) {
+					t.Errorf("New(%q) error = %v, want ErrInvalidDSNFormat", tt.dsn, err)
+				}
+				if d != nil {
+					t.Errorf("New(%q) = %+v, want nil", tt.dsn, d)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("New(%q) unexpected error: %v", tt.dsn, err)
+			}
+			if got := d.GetHost(); got != tt.host {
+				t.Errorf("GetHost() = %q, want %q", got, tt.host)
+			}
+			if got := d.GetPort(""); got != tt.port {
+				t.Errorf("GetPort() = %q, want %q", got, tt.port)
+			}
+			if got := d.GetDBName(); got != tt.dbname {
+				t.Errorf("GetDBName() = %q, want %q", got, tt.dbname)
+			}
+			if got := d.GetParameters(); !maps.Equal(got, tt.params) {
+				t.Errorf("GetParameters() = %v, want %v", got, tt.params)
 			}
 		})
 	}

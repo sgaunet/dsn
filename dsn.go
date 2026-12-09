@@ -4,9 +4,11 @@ package dsn
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Error messages.
@@ -39,6 +41,11 @@ type DSN struct {
 // Because the user info ends at the last "@", an "@" in a parameter value must be
 // written "%40".
 //
+// The scheme is optional. Without one, the DSN is parsed the same way, for example
+// "host", "host:5432", "host?sslmode=disable" or "user:pw@host/db", and a host is
+// required. A bare IPv6 address such as "::1" is read as the host.
+// The host must be valid UTF-8 and only use characters allowed in a host name.
+//
 // The returned error never contains the DSN, so it can be logged safely.
 //
 //nolint:cyclop
@@ -48,23 +55,8 @@ func New(dsn string) (*DSN, error) {
 		return nil, fmt.Errorf("%w", ErrInvalidDSNFormat)
 	}
 
-	// Support for simple hostname case
-	if !strings.Contains(dsn, "://") && !strings.Contains(dsn, "@") && !strings.Contains(dsn, "/") {
-		d := DSN{
-			dsn:        dsn,
-			host:       dsn,
-			parameters: make(map[string]string),
-		}
-		return &d, nil
-	}
-
-	// Ensure scheme for url.Parse to work correctly
-	parsableDSN := dsn
-	if !strings.Contains(parsableDSN, "://") {
-		parsableDSN = "placeholder://" + parsableDSN
-	}
-
-	u, err := parseURL(normalizeUserinfo(parsableDSN))
+	parsable, hasScheme := parsableDSN(dsn)
+	u, err := parseURL(normalizeUserinfo(parsable))
 	if err != nil {
 		return nil, err
 	}
@@ -88,6 +80,14 @@ func New(dsn string) (*DSN, error) {
 	// Extract host and port
 	host := u.Hostname()
 	port := u.Port()
+
+	// url.Parse lets bytes >= 0x80 through in the host, raw or %XX-escaped.
+	if !utf8.ValidString(host) {
+		return nil, fmt.Errorf("%w: host is not valid UTF-8", ErrInvalidDSNFormat)
+	}
+	if host == "" && !hasScheme {
+		return nil, fmt.Errorf("%w: missing host", ErrInvalidDSNFormat)
+	}
 
 	// Extract path (dbname)
 	dbname := strings.TrimPrefix(u.Path, "/")
@@ -197,6 +197,20 @@ func quotePGValue(v string) string {
 		return v
 	}
 	return "'" + pgValueEscaper.Replace(v) + "'"
+}
+
+// parsableDSN returns dsn in a form url.Parse reads, and whether dsn has a scheme.
+// A DSN without a scheme gets a placeholder one.
+func parsableDSN(dsn string) (string, bool) {
+	if strings.Contains(dsn, "://") {
+		return dsn, true
+	}
+	// url.Parse would split a bare IPv6 address ("::1") at its last ":".
+	addr, err := netip.ParseAddr(dsn)
+	if err == nil && addr.Is6() && addr.Zone() == "" {
+		return "placeholder://[" + dsn + "]", false
+	}
+	return "placeholder://" + dsn, false
 }
 
 // normalizeUserinfo percent-encodes the user name and the password of a DSN
