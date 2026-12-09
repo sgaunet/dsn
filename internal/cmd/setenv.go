@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -15,6 +16,9 @@ var prefixVar string
 // the variable names, so it must be a shell identifier (or empty).
 var validPrefix = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// errNulByte is returned by checkValue for a value that contains a NUL byte.
+var errNulByte = errors.New("contains a NUL byte, which an environment variable cannot hold")
+
 // setEnvCmd represents the setenv command.
 var setEnvCmd = &cobra.Command{
 	Use:   "setenv",
@@ -26,13 +30,36 @@ var setEnvCmd = &cobra.Command{
 			os.Exit(1)
 		}
 		d := initDsnOrExit(dataSourceName)
-		PrintVar("SCHEME", d.GetScheme())
-		PrintVar("DBNAME", d.GetDBName())
-		PrintVar("HOST", d.GetHost())
-		PrintVar("PORT", d.GetPort(defaultPort))
-		PrintVar("USER", d.GetUser())
-		PrintVar("PASSWORD", d.GetPassword())
+		vars := []struct{ name, value string }{
+			{"SCHEME", d.GetScheme()},
+			{"DBNAME", d.GetDBName()},
+			{"HOST", d.GetHost()},
+			{"PORT", d.GetPort(defaultPort)},
+			{"USER", d.GetUser()},
+			{"PASSWORD", d.GetPassword()},
+		}
+		// Check every value before printing anything, so that nothing reaches stdout
+		// on failure and the output stays safe to eval.
+		for _, v := range vars {
+			err := checkValue(prefixVar+v.name, v.value)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+		}
+		for _, v := range vars {
+			PrintVar(v.name, v.value)
+		}
 	},
+}
+
+// checkValue returns an error that names the variable, but never its value (it can
+// be the password), if an environment variable cannot hold value.
+func checkValue(name, value string) error {
+	if strings.IndexByte(value, 0) >= 0 {
+		return fmt.Errorf("%s %w", name, errNulByte)
+	}
+	return nil
 }
 
 // PrintVar prints an environment variable assignment to stdout with optional prefix.

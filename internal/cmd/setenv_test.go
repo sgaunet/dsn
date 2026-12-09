@@ -1,11 +1,50 @@
 package cmd_test
 
 import (
+	"errors"
 	"os/exec"
+	"strings"
 	"testing"
 
 	cmd "github.com/sgaunet/dsn/v3/internal/cmd"
 )
+
+func TestCheckValue(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		value   string
+		wantErr bool
+	}{
+		{"empty", "", false},
+		{"plain", "abc", false},
+		{"newline", "a\nb", false},
+		{"NUL inside", "s3cr\x00t", true},
+		{"NUL alone", "\x00", true},
+		{"NUL at end", "s3cret\x00", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := cmd.CheckValue("DB_PASSWORD", tt.value)
+			if !tt.wantErr {
+				if err != nil {
+					t.Fatalf("CheckValue(%q) = %v, want nil", tt.value, err)
+				}
+				return
+			}
+			if !errors.Is(err, cmd.ErrNulByte) {
+				t.Fatalf("CheckValue(%q) = %v, want ErrNulByte", tt.value, err)
+			}
+			if !strings.Contains(err.Error(), "DB_PASSWORD") {
+				t.Errorf("error %q does not name the variable", err)
+			}
+			if strings.Contains(err.Error(), "s3cr") {
+				t.Errorf("error %q leaks the value", err)
+			}
+		})
+	}
+}
 
 func TestShellQuote(t *testing.T) {
 	t.Parallel()

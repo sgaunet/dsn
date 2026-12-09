@@ -66,6 +66,31 @@ testcases:
     - result.code ShouldEqual 1
     - result.systemout ShouldEqual ""
 
+# An environment variable cannot hold a NUL byte: setenv must fail and print nothing.
+- name: setenv rejects NUL byte in password
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      go run cmd/main.go setenv --d 'pg://user:a%00b@host/db' --pr DB_
+    assertions:
+    - result.code ShouldEqual 1
+    - result.systemout ShouldEqual ""
+    - result.systemerr ShouldContainSubstring DB_PASSWORD
+    - result.systemerr ShouldContainSubstring "NUL byte"
+
+- name: setenv rejects NUL byte in dbname
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      go run cmd/main.go setenv --d 'pg://user:pw@host/d%00b' --pr DB_
+    assertions:
+    - result.code ShouldEqual 1
+    - result.systemout ShouldEqual ""
+    - result.systemerr ShouldContainSubstring DB_DBNAME
+    - result.systemerr ShouldContainSubstring "NUL byte"
+
 # On failure, stdout stays empty and the reason goes to stderr.
 # go run also writes "exit status 1" to stderr, so check the message itself.
 - name: get password with empty dsn
