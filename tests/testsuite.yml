@@ -146,3 +146,25 @@ testcases:
     assertions:
     - result.code ShouldEqual 0
     - result.systemout ShouldEqual "5432"
+
+# A DSN without a scheme is parsed too: host:port gives the port.
+- name: get port without scheme
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      go run cmd/main.go get port --d "host:5432"
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldEqual "5432"
+
+- name: get host rejects invalid host without scheme
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      go run cmd/main.go get host --d "my host"
+    assertions:
+    - result.code ShouldEqual 1
+    - result.systemout ShouldEqual ""
+    - result.systemerr ShouldContainSubstring "invalid DSN format"
