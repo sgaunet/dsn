@@ -975,7 +975,7 @@ func TestStringRedacted(t *testing.T) {
 		{
 			name:      "with complex password",
 			dsnToTest: "postgres://user-name:p@ssw0rd!@host-suffix.domain.com:5432/mydb-3?sslmode=require&connect_timeout=10s",
-			want:      "postgres://user-name:****@host-suffix.domain.com:5432/mydb-3?", // We'll check parameters separately
+			want:      "postgres://user-name:****@host-suffix.domain.com:5432/mydb-3?connect_timeout=10s&sslmode=require",
 			wantErr:   false,
 		},
 		{
@@ -983,6 +983,56 @@ func TestStringRedacted(t *testing.T) {
 			dsnToTest: "user:password@host",
 			want:      "user:****@host",
 			wantErr:   false,
+		},
+		{
+			name:      "secret parameter without password",
+			dsnToTest: "postgres://host:5432/mydb?api_key=super_secret_key&timeout=30",
+			want:      "postgres://host:5432/mydb?api_key=****&timeout=30",
+		},
+		{
+			name:      "secret parameters with password, case ignored",
+			dsnToTest: "postgres://user:pw@host/db?sslpassword=x&sslmode=require&Access_Token=y",
+			want:      "postgres://user:****@host/db?Access_Token=****&sslmode=require&sslpassword=****",
+		},
+		{
+			name:      "secret word inside parameter name",
+			dsnToTest: "pg://host/db?client_secret=s&aws_secret_access_key=k",
+			want:      "pg://host/db?aws_secret_access_key=****&client_secret=****",
+		},
+		{
+			name:      "exact secret names only",
+			dsnToTest: "host?auth=a&session=s&authSource=admin",
+			want:      "host?auth=****&authSource=admin&session=****",
+		},
+		{
+			name:      "user without password",
+			dsnToTest: "pg://user@host?token=t",
+			want:      "pg://user@host?token=****",
+		},
+		{
+			name:      "password without user",
+			dsnToTest: "pg://:pw@host/db",
+			want:      "pg://:****@host/db",
+		},
+		{
+			name:      "IPv6 host",
+			dsnToTest: "pg://user:pw@[::1]:5432/db",
+			want:      "pg://user:****@[::1]:5432/db",
+		},
+		{
+			name:      "percent-encoded secret parameter name",
+			dsnToTest: "pg://host/db?pass%77ord=x",
+			want:      "pg://host/db?password=****",
+		},
+		{
+			name:      "nothing to hide keeps the original",
+			dsnToTest: "postgres://host/db?timeout=30&sslmode=disable",
+			want:      "postgres://host/db?timeout=30&sslmode=disable",
+		},
+		{
+			name:      "empty secret parameter keeps the original",
+			dsnToTest: "pg://host/db?token=",
+			want:      "pg://host/db?token=",
 		},
 	}
 	for _, tt := range tests {
@@ -996,20 +1046,7 @@ func TestStringRedacted(t *testing.T) {
 				t.Errorf("expected d to be nil")
 			}
 			if !tt.wantErr {
-				got := d.StringRedacted()
-				if tt.name == "with complex password" {
-					// For complex password case, check the base URL and parameters separately
-					if !strings.HasPrefix(got, tt.want) {
-						t.Errorf("DSN.StringRedacted() = %v, should start with %v", got, tt.want)
-					}
-					// Also check that both parameters exist
-					if !strings.Contains(got, "sslmode=require") {
-						t.Errorf("DSN.StringRedacted() missing parameter sslmode=require")
-					}
-					if !strings.Contains(got, "connect_timeout=10s") {
-						t.Errorf("DSN.StringRedacted() missing parameter connect_timeout=10s")
-					}
-				} else if got != tt.want {
+				if got := d.StringRedacted(); got != tt.want {
 					t.Errorf("DSN.StringRedacted() = %v, want %v", got, tt.want)
 				}
 			}

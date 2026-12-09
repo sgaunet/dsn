@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -291,14 +292,49 @@ func (d *DSN) String() string {
 	return d.dsn
 }
 
-// StringRedacted returns the DSN with the password redacted.
+// redacted replaces a secret in the output of StringRedacted.
+const redacted = "****"
+
+// secretParamParts are the words that make a parameter secret when its name
+// contains one of them, case ignored.
+var secretParamParts = []string{
+	"password", "passwd", "pwd", "secret", "token", "apikey", "api_key", "api-key", "credential",
+}
+
+// secretParamNames are the names of parameters that are secret, case ignored.
+var secretParamNames = []string{"auth", "session"}
+
+// isSecretParam reports whether StringRedacted hides the value of parameter key.
+func isSecretParam(key string) bool {
+	k := strings.ToLower(key)
+	if slices.Contains(secretParamNames, k) {
+		return true
+	}
+	for _, part := range secretParamParts {
+		if strings.Contains(k, part) {
+			return true
+		}
+	}
+	return false
+}
+
+// hidesParam reports whether StringRedacted replaces the value v of parameter k.
+func hidesParam(k, v string) bool {
+	return v != "" && isSecretParam(k)
+}
+
+// StringRedacted returns the DSN with its secrets replaced by "****", so that it can
+// be logged. The secrets are the password and the values of secret parameters.
+// A parameter is secret if its name, case ignored, contains password, passwd, pwd,
+// secret, token, apikey, api_key, api-key or credential, or is auth or session.
+//
+// If there is no secret to hide, the original DSN is returned. Otherwise the DSN is
+// rebuilt from its parts, with the parameters sorted by name.
 func (d *DSN) StringRedacted() string {
-	// If there's no password, just return the original
-	if d.password == "" {
+	if d.password == "" && !d.hasSecretParam() {
 		return d.dsn
 	}
 
-	// Otherwise, construct a redacted version
 	var result strings.Builder
 
 	if d.scheme != "" {
@@ -306,17 +342,7 @@ func (d *DSN) StringRedacted() string {
 		result.WriteString("://")
 	}
 
-	if d.user != "" {
-		result.WriteString(d.user)
-		result.WriteString(":****@")
-	}
-
-	result.WriteString(d.host)
-
-	if d.port != "" {
-		result.WriteString(":")
-		result.WriteString(d.port)
-	}
+	d.writeRedactedAuthority(&result)
 
 	if d.dbname != "" {
 		result.WriteString("/")
@@ -325,13 +351,7 @@ func (d *DSN) StringRedacted() string {
 
 	if len(d.parameters) > 0 {
 		result.WriteString("?")
-
-		paramStrs := make([]string, 0, len(d.parameters))
-		for k, v := range d.parameters {
-			paramStrs = append(paramStrs, k+"="+v)
-		}
-
-		result.WriteString(strings.Join(paramStrs, "&"))
+		result.WriteString(d.redactedParameters())
 	}
 
 	return result.String()
@@ -342,4 +362,60 @@ func (d *DSN) StringRedacted() string {
 func (d *DSN) SetParameter(key, value string) *DSN {
 	d.parameters[key] = value
 	return d
+}
+
+// hasSecretParam reports whether StringRedacted hides the value of a parameter.
+func (d *DSN) hasSecretParam() bool {
+	for k, v := range d.parameters {
+		if hidesParam(k, v) {
+			return true
+		}
+	}
+	return false
+}
+
+// redactedParameters returns the parameters as "k=v" pairs joined by "&", sorted by
+// name, with the values of secret parameters replaced by "****".
+func (d *DSN) redactedParameters() string {
+	keys := make([]string, 0, len(d.parameters))
+	for k := range d.parameters {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+
+	pairs := make([]string, 0, len(keys))
+	for _, k := range keys {
+		v := d.parameters[k]
+		if hidesParam(k, v) {
+			v = redacted
+		}
+		pairs = append(pairs, k+"="+v)
+	}
+	return strings.Join(pairs, "&")
+}
+
+// writeRedactedAuthority writes the user info, with the password replaced by "****",
+// then the host and the port to b. An IPv6 host is written between brackets.
+func (d *DSN) writeRedactedAuthority(b *strings.Builder) {
+	if d.user != "" || d.password != "" {
+		b.WriteString(d.user)
+		if d.password != "" {
+			b.WriteString(":")
+			b.WriteString(redacted)
+		}
+		b.WriteString("@")
+	}
+
+	if strings.Contains(d.host, ":") {
+		b.WriteString("[")
+		b.WriteString(d.host)
+		b.WriteString("]")
+	} else {
+		b.WriteString(d.host)
+	}
+
+	if d.port != "" {
+		b.WriteString(":")
+		b.WriteString(d.port)
+	}
 }
