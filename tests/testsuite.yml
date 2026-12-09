@@ -29,6 +29,43 @@ testcases:
     assertions:
     - result.code ShouldEqual 0
 
+# After eval, each variable must hold the raw password, and nothing in it may run.
+- name: setenv quotes values
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      while IFS= read -r pw; do
+        out=$(go run cmd/main.go setenv --d "pg://user:${pw}@host/db" --pr DB_) || { echo "exit code != 0 for [$pw]"; continue; }
+        DB_PASSWORD=
+        eval "$out"
+        [ "$DB_PASSWORD" = "$pw" ] || echo "mismatch: [$pw] -> [$DB_PASSWORD]"
+      done <<'EOF'
+      my pass
+      a;echo INJECTED
+      it's
+      $(id)
+      `id`
+      a"b
+      a\b
+      $HOME
+      a  b
+      EOF
+      echo done
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldEqual done
+
+- name: setenv rejects invalid prefix
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      go run cmd/main.go setenv --d "pg://login:password@host/mydb" --pr 'DB;id'
+    assertions:
+    - result.code ShouldEqual 1
+    - result.systemout ShouldEqual ""
+
 - name: get port (empty)
   steps:
   - type: exec

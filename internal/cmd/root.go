@@ -43,6 +43,7 @@ func init() {
 	setEnvCmd.PersistentFlags().StringVar(&dataSourceName, "d", "", "data source name")
 	setEnvCmd.PersistentFlags().StringVar(&defaultPort, "p", "", 
 	"default port to print in case of no port in data source name")
-	setEnvCmd.PersistentFlags().StringVar(&prefixVar, "pr", "", "prefix for environment variable")
+	setEnvCmd.PersistentFlags().StringVar(&prefixVar, "pr", "",
+		"prefix for environment variable names ([A-Za-z_][A-Za-z0-9_]*)")
 	rootCmd.AddCommand(setEnvCmd)
 }

@@ -18,10 +18,12 @@ It's really dumb but useful for me at least.
 And now it's a binary that can be used in bash script.
 
 ```
-$ eval $(dsn setenv --d "pg://login:password@host/mydb?timeout=1000"  --pr DB_)
+$ eval "$(dsn setenv --d "pg://login:password@host/mydb?timeout=1000"  --pr DB_)"
 $ echo $DB_HOST
 host
 ```
+
+`setenv` single-quotes every value, so its output is safe to `eval` whatever the password contains. Keep the double quotes around `$(...)` so that spaces and newlines in values are kept as they are. The `--pr` prefix must match `[A-Za-z_][A-Za-z0-9_]*`.
 
 ## Special characters in user name and password
 
