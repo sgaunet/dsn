@@ -23,7 +23,7 @@ $ echo $DB_HOST
 host
 ```
 
-`setenv` single-quotes every value, so its output is safe to `eval` whatever the password contains. Keep the double quotes around `$(...)` so that spaces and newlines in values are kept as they are. The `--pr` prefix must match `[A-Za-z_][A-Za-z0-9_]*`.
+`setenv` single-quotes every value, so its output is safe to `eval` whatever the password contains. Keep the double quotes around `$(...)` so that spaces and newlines in values are kept as they are. The `--pr` prefix must match `[A-Za-z_][A-Za-z0-9_]*`. If a value contains a NUL byte (`%00`), `setenv` exits with code 1 and writes nothing to stdout, because an environment variable cannot hold one.
 
 ## Special characters in user name and password
 
