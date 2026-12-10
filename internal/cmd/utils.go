@@ -3,7 +3,6 @@ package cmd
 import (
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/sgaunet/dsn/v3"
 	"github.com/spf13/cobra"
@@ -32,25 +31,23 @@ func resolveDSN(d *string, getenv func(string) string) (string, string, error) {
 	return "", "", fmt.Errorf("%w: use --d or set the %s environment variable", errEmptyDSN, dsnEnvVar)
 }
 
-// initDsnOrExit parses the data source name given by --d, or by $DSN if --d is not
-// given. It prints the reason to stderr and exits with code 1 if it is empty or
-// invalid. Nothing is written to stdout on failure, so the output of the commands
-// stays safe to capture or eval.
-func initDsnOrExit(cmd *cobra.Command) *dsn.DSN {
+// parseDSN parses the data source name given by --d, or by $DSN if --d is not given.
+// It returns an error if it is empty or invalid. The commands call it before writing
+// anything, so that nothing is written to stdout on failure and their output stays
+// safe to capture or eval.
+func (o *options) parseDSN(cmd *cobra.Command) (*dsn.DSN, error) {
 	var d *string
 	if cmd.Flags().Changed("d") {
-		d = &dataSourceName
+		d = &o.dsn
 	}
-	value, source, err := resolveDSN(d, os.Getenv)
+	value, source, err := resolveDSN(d, o.getenv)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return nil, err
 	}
 	parsed, err := dsn.New(value)
 	if err != nil {
 		// The error from dsn.New never contains the DSN, so it does not leak the password.
-		fmt.Fprintf(os.Stderr, "%s: %v\n", source, err)
-		os.Exit(1)
+		return nil, fmt.Errorf("%s: %w", source, err)
 	}
-	return parsed
+	return parsed, nil
 }

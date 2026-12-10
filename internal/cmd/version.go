@@ -6,25 +6,21 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// version is set by goreleaser through ldflags.
 var version = "development"
 
-// versionCmd represents the version command.
-var versionCmd = &cobra.Command{
-	Use:   "version",
-	Short: "print version of the tool",
-	Long:  `print version of the tool`,
-	Run: func(_ *cobra.Command, _ []string) {
-		fmt.Println(version)
-	},
-}
-
-func init() {
-	rootCmd.AddCommand(versionCmd)
-	// Here you will define your flags and configuration settings.
-	// Cobra supports Persistent Flags which will work for this command
-	// and all subcommands, e.g.:
-	// versionCmd.PersistentFlags().String("foo", "", "A help for foo")
-	// Cobra supports local flags which will only run when this command
-	// is called directly, e.g.:
-	// versionCmd.Flags().BoolP("toggle", "t", false, "Help message for toggle")
+// newVersionCmd returns the version command.
+func newVersionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "version",
+		Short: "print version of the tool",
+		Long:  `print version of the tool`,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), version)
+			if err != nil {
+				return fmt.Errorf("writing output: %w", err)
+			}
+			return nil
+		},
+	}
 }
