@@ -11,8 +11,8 @@ var getDBName = &cobra.Command{
 	Use:   "dbname",
 	Short: "get dbname of data source name",
 	Long:  `get dbname of data source name`,
-	Run: func(_ *cobra.Command, _ []string) {
-		d := initDsnOrExit(dataSourceName)
+	Run: func(cmd *cobra.Command, _ []string) {
+		d := initDsnOrExit(cmd)
 		fmt.Println(d.GetDBName())
 	},
 }

@@ -11,8 +11,8 @@ var getScheme = &cobra.Command{
 	Use:   "scheme",
 	Short: "get scheme of data source name",
 	Long:  `get scheme of data source name`,
-	Run: func(_ *cobra.Command, _ []string) {
-		d := initDsnOrExit(dataSourceName)
+	Run: func(cmd *cobra.Command, _ []string) {
+		d := initDsnOrExit(cmd)
 		fmt.Println(d.GetScheme())
 	},
 }

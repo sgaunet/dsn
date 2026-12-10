@@ -98,6 +98,7 @@ testcases:
   - type: exec
     script: |
       cd "{{.init.tstFolder}}/../"
+      unset DSN
       go run cmd/main.go get password
     assertions:
     - result.code ShouldEqual 1
@@ -109,6 +110,7 @@ testcases:
   - type: exec
     script: |
       cd "{{.init.tstFolder}}/../"
+      unset DSN
       go run cmd/main.go setenv --pr DB_
     assertions:
     - result.code ShouldEqual 1
@@ -168,3 +170,62 @@ testcases:
     - result.code ShouldEqual 1
     - result.systemout ShouldEqual ""
     - result.systemerr ShouldContainSubstring "invalid DSN format"
+
+# Without --d, the data source name is read from $DSN.
+- name: get host from DSN environment variable
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      DSN='pg://user:secret@envhost:5432/db' go run cmd/main.go get host
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldEqual envhost
+
+- name: --d overrides DSN environment variable
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      DSN='pg://user:secret@envhost:5432/db' go run cmd/main.go get host --d 'pg://user:secret@flaghost:5432/db'
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldEqual flaghost
+
+# A --d given empty (e.g. --d "$UNSET") must fail, not fall back to $DSN.
+- name: empty --d does not fall back to DSN environment variable
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      DSN='pg://user:secret@envhost:5432/db' go run cmd/main.go get host --d ''
+    assertions:
+    - result.code ShouldEqual 1
+    - result.systemout ShouldEqual ""
+    - result.systemerr ShouldContainSubstring "data source name is empty"
+
+- name: setenv from DSN environment variable
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      export DSN='pg://user:secret@envhost:5432/db'
+      out=$(go run cmd/main.go setenv --pr DB_) || exit 1
+      eval "$out"
+      echo "$DB_HOST"
+    assertions:
+    - result.code ShouldEqual 0
+    - result.systemout ShouldEqual envhost
+
+- name: invalid DSN environment variable
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      DSN='pg://user:secret@host:54x2/db' go run cmd/main.go get password
+    assertions:
+    - result.code ShouldEqual 1
+    - result.systemout ShouldEqual ""
+    # Quoted, because ": " would make the line a YAML mapping.
+    - 'result.systemerr ShouldContainSubstring "$DSN: invalid DSN format"'
+    - result.systemerr ShouldNotContainSubstring secret
