@@ -16,7 +16,15 @@ import (
 var (
 	ErrInvalidDSNFormat  = errors.New("invalid DSN format")
 	ErrInvalidParameters = errors.New("invalid parameters format, must be key=value")
+	// ErrDSNTooLong is returned by New for a DSN longer than MaxLength. The error
+	// also matches ErrInvalidDSNFormat.
+	ErrDSNTooLong = errors.New("DSN too long")
 )
+
+// MaxLength is the maximum length, in bytes, of a DSN accepted by New. It bounds the
+// memory and CPU spent on parsing an untrusted DSN. 8192 is the minimum URI length
+// RFC 7230 recommends to support, and is far more than real DSNs need.
+const MaxLength = 8192
 
 // Valid TCP/UDP port range.
 const (
@@ -53,10 +61,17 @@ type DSN struct {
 // required. A bare IPv6 address such as "::1" is read as the host.
 // The host must be valid UTF-8 and only use characters allowed in a host name.
 //
+// A DSN longer than MaxLength bytes is rejected with ErrDSNTooLong.
+//
 // The returned error never contains the DSN, so it can be logged safely.
 //
 //nolint:cyclop
 func New(dsn string) (*DSN, error) {
+	if len(dsn) > MaxLength {
+		return nil, fmt.Errorf("%w: %w: %d bytes, maximum is %d",
+			ErrInvalidDSNFormat, ErrDSNTooLong, len(dsn), MaxLength)
+	}
+
 	// Reject paths that start with / and don't have a scheme or host part
 	if strings.HasPrefix(dsn, "/") && !strings.Contains(dsn, "://") {
 		return nil, fmt.Errorf("%w", ErrInvalidDSNFormat)

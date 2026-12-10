@@ -48,6 +48,10 @@ The user info is everything between `://` and the **last** `@`. The user name en
 * Percent-encoded values are still decoded: `pg://user%23target:pw@host/db` gives user `user#target`.
 * Because the user info ends at the last `@`, an `@` in a parameter value must be written `%40`: `?email=a%40b`.
 
+## Length limit
+
+`dsn.New` rejects a DSN longer than 8192 bytes (`dsn.MaxLength`), so that parsing an untrusted DSN costs bounded memory and CPU. The error matches both `dsn.ErrDSNTooLong` and `dsn.ErrInvalidDSNFormat` with `errors.Is`, and gives the length, never the DSN. The `dsn` command has the same limit.
+
 # Install
 
 ## Option 1
