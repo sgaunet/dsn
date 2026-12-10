@@ -14,3 +14,6 @@ var ResolveDSN = resolveDSN
 
 // ErrEmptyDSN exposes errEmptyDSN to the black-box tests of package cmd_test.
 var ErrEmptyDSN = errEmptyDSN
+
+// Run exposes run to the black-box tests of package cmd_test.
+var Run = run
