@@ -13,8 +13,8 @@ var getPort = &cobra.Command{
 	Use:   "port",
 	Short: "get port of data source name",
 	Long:  `get port of data source name`,
-	Run: func(_ *cobra.Command, _ []string) {
-		d := initDsnOrExit(dataSourceName)
+	Run: func(cmd *cobra.Command, _ []string) {
+		d := initDsnOrExit(cmd)
 		fmt.Println(d.GetPort(defaultPort))
 	},
 }

@@ -8,3 +8,9 @@ var CheckValue = checkValue
 
 // ErrNulByte exposes errNulByte to the black-box tests of package cmd_test.
 var ErrNulByte = errNulByte
+
+// ResolveDSN exposes resolveDSN to the black-box tests of package cmd_test.
+var ResolveDSN = resolveDSN
+
+// ErrEmptyDSN exposes errEmptyDSN to the black-box tests of package cmd_test.
+var ErrEmptyDSN = errEmptyDSN

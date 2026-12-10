@@ -6,6 +6,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// dsnFlagUsage is the help text of --d.
+const dsnFlagUsage = "data source name (default: $" + dsnEnvVar + ")"
+
 // rootCmd represents the base command when called without any subcommands.
 var rootCmd = &cobra.Command{
 	Use:   "dsn",
@@ -28,7 +31,7 @@ func Execute() {
 func init() {
 	rootCmd.AddCommand(getCmd)
 
-	getCmd.PersistentFlags().StringVar(&dataSourceName, "d", "", "data source name")
+	getCmd.PersistentFlags().StringVar(&dataSourceName, "d", "", dsnFlagUsage)
 
 	getCmd.AddCommand(getScheme)
 	getCmd.AddCommand(getDBName)
@@ -40,7 +43,7 @@ func init() {
 	getCmd.AddCommand(getUser)
 	getCmd.AddCommand(getPassword)
 
-	setEnvCmd.PersistentFlags().StringVar(&dataSourceName, "d", "", "data source name")
+	setEnvCmd.PersistentFlags().StringVar(&dataSourceName, "d", "", dsnFlagUsage)
 	setEnvCmd.PersistentFlags().StringVar(&defaultPort, "p", "", 
 	"default port to print in case of no port in data source name")
 	setEnvCmd.PersistentFlags().StringVar(&prefixVar, "pr", "",

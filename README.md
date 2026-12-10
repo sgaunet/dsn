@@ -25,6 +25,21 @@ host
 
 `setenv` single-quotes every value, so its output is safe to `eval` whatever the password contains. Keep the double quotes around `$(...)` so that spaces and newlines in values are kept as they are. The `--pr` prefix must match `[A-Za-z_][A-Za-z0-9_]*`. If a value contains a NUL byte (`%00`), `setenv` exits with code 1 and writes nothing to stdout, because an environment variable cannot hold one.
 
+## Passing the data source name
+
+`get` and `setenv` read the data source name from `--d`, or from the `DSN` environment variable when `--d` is not given:
+
+```
+$ export DSN="pg://login:password@host/mydb?timeout=1000"
+$ dsn get host
+host
+$ eval "$(dsn setenv --pr DB_)"
+```
+
+Prefer `DSN` to `--d`: a command-line argument, and so the password in it, is visible to other users in `ps` and is saved in the shell history.
+
+`--d` always wins over `DSN`. A `--d` given empty (for example `--d "$UNSET_VAR"`) is an error: it does not fall back to `DSN`, so a typo cannot silently select another database.
+
 ## Special characters in user name and password
 
 The user info is everything between `://` and the **last** `@`. The user name ends at the first `:`, and the password is the rest.

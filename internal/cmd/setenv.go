@@ -24,12 +24,12 @@ var setEnvCmd = &cobra.Command{
 	Use:   "setenv",
 	Short: "generate a bash script to set environment variables",
 	Long:  `generate a bash script to set environment variables`,
-	Run: func(_ *cobra.Command, _ []string) {
+	Run: func(cmd *cobra.Command, _ []string) {
 		if prefixVar != "" && !validPrefix.MatchString(prefixVar) {
 			fmt.Fprintln(os.Stderr, "invalid prefix: must match [A-Za-z_][A-Za-z0-9_]*")
 			os.Exit(1)
 		}
-		d := initDsnOrExit(dataSourceName)
+		d := initDsnOrExit(cmd)
 		vars := []struct{ name, value string }{
 			{"SCHEME", d.GetScheme()},
 			{"DBNAME", d.GetDBName()},
