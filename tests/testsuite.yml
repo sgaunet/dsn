@@ -229,3 +229,16 @@ testcases:
     # Quoted, because ": " would make the line a YAML mapping.
     - 'result.systemerr ShouldContainSubstring "$DSN: invalid DSN format"'
     - result.systemerr ShouldNotContainSubstring secret
+
+# New rejects a DSN longer than dsn.MaxLength (8192 bytes).
+- name: get host rejects too long dsn
+  steps:
+  - type: exec
+    script: |
+      cd "{{.init.tstFolder}}/../"
+      long=$(head -c 9000 /dev/zero | tr '\0' a)
+      go run cmd/main.go get host --d "pg://u@$long/db"
+    assertions:
+    - result.code ShouldEqual 1
+    - result.systemout ShouldEqual ""
+    - result.systemerr ShouldContainSubstring "DSN too long"

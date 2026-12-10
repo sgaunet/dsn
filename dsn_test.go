@@ -579,6 +579,11 @@ func TestNew_ErrorDoesNotLeakPassword(t *testing.T) {
 			dsn:      "pg://user:s#cr/t@host:54x2/db",
 			password: "s#cr/t",
 		},
+		{
+			name:     "too long",
+			dsn:      "pg://user:secret@host/" + strings.Repeat("a", dsn.MaxLength),
+			password: "secret",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -591,6 +596,48 @@ func TestNew_ErrorDoesNotLeakPassword(t *testing.T) {
 			}
 			if strings.Contains(err.Error(), tt.password) {
 				t.Errorf("New() error %q contains the password", err.Error())
+			}
+		})
+	}
+}
+
+func TestNew_LengthLimit(t *testing.T) {
+	t.Parallel()
+	const prefix = "pg://user:pw@host:5432/"
+	tests := []struct {
+		name    string
+		dsn     string
+		wantErr bool
+	}{
+		{"at the limit", prefix + strings.Repeat("a", dsn.MaxLength-len(prefix)), false},
+		{"one byte over the limit", prefix + strings.Repeat("a", dsn.MaxLength-len(prefix)+1), true},
+		{"huge host", "http://user:pass@" + strings.Repeat("a", 1_000_000) + "/db", true},
+		{"too long without scheme", strings.Repeat("a", 10_000), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d, err := dsn.New(tt.dsn)
+			if !tt.wantErr {
+				if err != nil {
+					t.Fatalf("New() of %d bytes: error = %v, want nil", len(tt.dsn), err)
+				}
+				if got := d.GetDBName(); len(got) != dsn.MaxLength-len(prefix) {
+					t.Errorf("GetDBName() has %d bytes, want %d", len(got), dsn.MaxLength-len(prefix))
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("New() of %d bytes: error = nil, want ErrDSNTooLong", len(tt.dsn))
+			}
+			if !errors.Is(err, dsn.ErrDSNTooLong) {
+				t.Errorf("New() error = %v, want it to wrap ErrDSNTooLong", err)
+			}
+			if !errors.Is(err, dsn.ErrInvalidDSNFormat) {
+				t.Errorf("New() error = %v, want it to wrap ErrInvalidDSNFormat", err)
+			}
+			if len(err.Error()) > 100 {
+				t.Errorf("New() error has %d bytes, want a short message without the DSN", len(err.Error()))
 			}
 		})
 	}
